@@ -5,6 +5,7 @@ import { watch, readFileSync, statSync } from "fs";
 import { stat } from "fs/promises";
 import { setGlobalLogFunction, LEVEL_INFO } from "octagonal-wheels/common/logger";
 import { mountPasswordAuth, safeEqual } from "./auth.js";
+import { mountNoteKeys, parseNoteKeys } from "./note-key.js";
 import { SearchIndex } from "./search.js";
 import { applyIndexChange, pruneGhosts } from "./index-sync.js";
 import { buildAllowedHosts, isHostAllowed, isOriginAllowed } from "./host-guard.js";
@@ -384,6 +385,17 @@ if (AUTH_TOKEN) {
     const tokenPath = join(dataDir, "auth-tokens.json");
     auth = mountPasswordAuth(server.getApp(), BASE_URL, AUTH_TOKEN, tokenPath);
     await auth.loadTokens();
+}
+
+// --- Write-only keys for scripts: one key, one note ---
+if (AUTH_TOKEN && !READ_ONLY) {
+    const noteKeys = parseNoteKeys(process.env.NOTE_KEYS);
+    mountNoteKeys(server.getApp(), noteKeys, async (path, content) => {
+        const ok = await vault.writeNote(path, content);
+        if (ok) searchIndex.update(path, content, Date.now());
+        return ok;
+    });
+    if (noteKeys.size > 0) console.log(`NOTE_KEYS: ${noteKeys.size} write-only key(s) on POST /note.`);
 }
 
 // --- Tools ---
